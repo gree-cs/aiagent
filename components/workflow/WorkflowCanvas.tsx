@@ -30,6 +30,8 @@ import { SubWorkflowNode } from './nodes/SubWorkflowNode';
 import { KBQueryNode } from './nodes/KBQueryNode';
 import { WebScraperNode } from './nodes/WebScraperNode';
 import MemoryNode from './nodes/MemoryNode';
+import SearchNode from './nodes/SearchNode';
+
 import VariableManager, { WorkflowVariable } from './VariableManager';
 import TemplatesModal from './TemplatesModal';
 import CustomEdge from './CustomEdge';
@@ -71,6 +73,7 @@ const nodeTypes: NodeTypes = {
     knowledgeBase: KBQueryNode,
     memory: MemoryNode,
     webScraper: WebScraperNode,
+    search: SearchNode,
 };
 
 const edgeTypes = {
@@ -323,6 +326,9 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
                         case 'KNOWLEDGE_BASE':
                             nodeType = 'knowledgeBase';
                             break;
+                        case 'SEARCH':
+                            nodeType = 'search';
+                            break;
                         default:
                             nodeType = 'standard'; // All other types use standard node
                     }
@@ -372,6 +378,11 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
                         nodeData.label = '结束';
                     } else if (step.type === 'APPROVAL') {
                         nodeData.label = '人工审批';
+                        try {
+                            nodeData.config = JSON.parse(step.config || '{}');
+                        } catch (e) { nodeData.config = {}; }
+                    } else if (step.type === 'SEARCH') {
+                        nodeData.label = 'Web Search';
                         try {
                             nodeData.config = JSON.parse(step.config || '{}');
                         } catch (e) { nodeData.config = {}; }
@@ -773,6 +784,9 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
                         });
                         break;
                     case 'KNOWLEDGE_BASE':
+                        config = JSON.stringify(nodeData.config || {});
+                        break;
+                    case 'SEARCH':
                         config = JSON.stringify(nodeData.config || {});
                         break;
                     case 'CONDITION':

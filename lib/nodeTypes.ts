@@ -130,6 +130,24 @@ export const NODE_TYPE_CONFIGS: Record<StepType, NodeTypeConfig> = {
     }
   },
 
+  SEARCH: {
+    type: 'SEARCH',
+    label: 'Web Search',
+    description: 'Real-time web search results',
+    icon: 'globe',
+    color: 'purple',
+    backgroundColor: 'from-purple-600 to-purple-700',
+    category: 'external',
+    configurable: true,
+    handleConfig: {
+      targets: 1,
+      sources: 1
+    },
+    defaultConfig: {
+      query: ''
+    }
+  },
+
   APPROVAL: {
     type: 'APPROVAL',
     label: '人工审批',
@@ -282,6 +300,11 @@ export const getDefaultNodeConfig = (type: StepType): any => {
         outputMappings: {}
       };
 
+    case 'SEARCH':
+      return {
+        query: ''
+      };
+
 
 
     case 'START':
@@ -374,6 +397,12 @@ export const validateNodeConfig = (type: StepType, config: any): { valid: boolea
       }
       break;
 
+    case 'SEARCH':
+      if (!config.query || config.query.trim() === '') {
+        errors.push('Search node requires a query');
+      }
+      break;
+
     case 'START':
     case 'END':
       break;
@@ -412,7 +441,7 @@ export const createNewNode = (
 
   return {
     id: generateNodeId(type),
-    type: config.type === 'CONDITION' ? 'conditional' : config.type === 'LOOP' ? 'loop' : config.type === 'APPROVAL' ? 'approval' : config.type === 'SUB_WORKFLOW' ? 'subWorkflow' : 'standard',
+    type: config.type === 'CONDITION' ? 'conditional' : config.type === 'LOOP' ? 'loop' : config.type === 'APPROVAL' ? 'approval' : config.type === 'SUB_WORKFLOW' ? 'subWorkflow' : config.type === 'KNOWLEDGE_BASE' ? 'knowledgeBase' : config.type === 'MEMORY' ? 'memory' : config.type === 'WEB_SCRAPER' ? 'webScraper' : config.type === 'SEARCH' ? 'search' : 'standard',
     position,
     data: {
       label: label || config.label,

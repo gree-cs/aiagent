@@ -2,7 +2,8 @@
 import { Node, Edge } from 'reactflow';
 
 // 基础步骤类型
-export type StepType = 'LLM' | 'HTTP_REQUEST' | 'CONDITION' | 'LOOP' | 'MCP_TOOL' | 'KNOWLEDGE_BASE' | 'WEB_SCRAPER' | 'START' | 'END' | 'APPROVAL' | 'SUB_WORKFLOW' | 'MEMORY';
+// 基础步骤类型
+export type StepType = 'LLM' | 'HTTP_REQUEST' | 'CONDITION' | 'LOOP' | 'MCP_TOOL' | 'KNOWLEDGE_BASE' | 'WEB_SCRAPER' | 'START' | 'END' | 'APPROVAL' | 'SUB_WORKFLOW' | 'MEMORY' | 'SEARCH';
 
 // 循环类型
 export type LoopType = 'while' | 'forEach' | 'for';
@@ -133,6 +134,16 @@ export interface MemoryNodeData extends BaseNodeData {
   };
 }
 
+// 搜索节点数据
+export interface SearchNodeData extends BaseNodeData {
+  type: 'SEARCH';
+  config?: {
+    query?: string;
+  };
+  onEdit?: (nodeId: string) => void;
+  onDelete?: (nodeId: string) => void;
+}
+
 // 节点数据联合类型
 export type WorkflowNodeData =
   | ConditionalNodeData
@@ -143,7 +154,8 @@ export type WorkflowNodeData =
   | KnowledgeBaseNodeData
   | ApprovalNodeData
   | SubWorkflowNodeData
-  | MemoryNodeData;
+  | MemoryNodeData
+  | SearchNodeData;
 
 // React Flow 节点
 export type WorkflowNode = Node<WorkflowNodeData>;
