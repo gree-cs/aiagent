@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { ArrowRight, Zap, MessageSquare, Database, FlaskConical } from "lucide-react";
+import { ArrowRight, Zap, MessageSquare, Database, FlaskConical, LayoutGrid } from "lucide-react";
 
 export default function Home() {
   return (
@@ -82,6 +82,16 @@ export default function Home() {
             <h2 className="text-2xl font-bold mb-3 text-slate-900 group-hover:text-amber-600 transition-colors">Playground</h2>
             <p className="text-slate-600 text-base leading-relaxed">
               Experiment with prompts and models in a real-time interactive environment.
+            </p>
+          </a>
+
+          <a href="/templates" className="glass-card p-8 rounded-3xl group block text-left h-full">
+            <div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300">
+              <LayoutGrid className="w-7 h-7 text-blue-600" />
+            </div>
+            <h2 className="text-2xl font-bold mb-3 text-slate-900 group-hover:text-blue-600 transition-colors">Templates</h2>
+            <p className="text-slate-600 text-base leading-relaxed">
+              Browse and use pre-built workflow templates to get started quickly.
             </p>
           </a>
         </div>

@@ -39,6 +39,14 @@ const nextConfig: NextConfig = {
         source: '/api/playground/:path*',
         destination: 'http://localhost:8080/api/playground/:path*',
       },
+      {
+        source: '/api/auth/login',
+        destination: 'http://localhost:8080/api/auth/login',
+      },
+      {
+        source: '/api/auth/register',
+        destination: 'http://localhost:8080/api/auth/register',
+      },
     ]
   },
 };

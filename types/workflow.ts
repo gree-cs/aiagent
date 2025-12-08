@@ -2,7 +2,7 @@
 import { Node, Edge } from 'reactflow';
 
 // 基础步骤类型
-export type StepType = 'LLM' | 'HTTP_REQUEST' | 'CONDITION' | 'LOOP' | 'MCP_TOOL' | 'KNOWLEDGE_BASE' | 'START' | 'END' | 'APPROVAL' | 'SUB_WORKFLOW' | 'MEMORY';
+export type StepType = 'LLM' | 'HTTP_REQUEST' | 'CONDITION' | 'LOOP' | 'MCP_TOOL' | 'KNOWLEDGE_BASE' | 'WEB_SCRAPER' | 'START' | 'END' | 'APPROVAL' | 'SUB_WORKFLOW' | 'MEMORY';
 
 // 循环类型
 export type LoopType = 'while' | 'forEach' | 'for';
@@ -213,6 +213,7 @@ export interface NodeTypeConfig {
     sources?: number;
     sourcePositions?: string[];
   };
+  defaultConfig?: any;
 }
 
 // 节点模板
@@ -274,4 +275,15 @@ export interface ExecutionContext {
   branchTaken?: 'true' | 'false';
   loopVariable?: string;
   parentContext?: ExecutionContext;
+}
+
+// 工作流版本
+export interface WorkflowVersion {
+  id: string;
+  workflowId: string;
+  versionNumber: number;
+  name: string;
+  description: string;
+  workflowDefinition: string; // JSON string
+  createdAt: string;
 }

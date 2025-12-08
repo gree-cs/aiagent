@@ -5,6 +5,7 @@ export enum ExecutionStatus {
     FAILED = "FAILED",
     SKIPPED = "SKIPPED",
     CANCELLED = "CANCELLED",
+    WAITING_FOR_APPROVAL = "WAITING_FOR_APPROVAL",
 }
 
 export interface ExecutionLog {

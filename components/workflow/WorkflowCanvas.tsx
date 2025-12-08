@@ -27,23 +27,35 @@ import { LoopNode } from './nodes/LoopNode';
 import { StandardNode } from './nodes/StandardNode';
 import { ApprovalNode } from './nodes/ApprovalNode';
 import { SubWorkflowNode } from './nodes/SubWorkflowNode';
+import { KBQueryNode } from './nodes/KBQueryNode';
+import { WebScraperNode } from './nodes/WebScraperNode';
 import MemoryNode from './nodes/MemoryNode';
 import VariableManager, { WorkflowVariable } from './VariableManager';
 import TemplatesModal from './TemplatesModal';
-import { Variable, LayoutTemplate, Loader2 } from 'lucide-react';
 import CustomEdge from './CustomEdge';
+import ExecutionHistoryPanel from './ExecutionHistoryPanel';
 import { WorkflowWebSocket, ExecutionStatusMessage } from '@/lib/workflowWebSocket';
 import { api } from '@/lib/api';
 import { createNewNode, getNodeTypeConfig } from '@/lib/nodeTypes';
 import { getLayoutedElements } from '@/lib/layoutUtils';
-import { Save, Play, Network, Clock, Brain, Database, Wrench, Bot, X } from 'lucide-react';
+import {
+    Save, Play, Plus, MousePointer2, Move, Maximize,
+    ZoomIn, ZoomOut, LayoutTemplate, ArrowLeft, Settings,
+    Download, Upload, Trash2, X, ChevronRight, Loader2, Clock,
+    Variable, Network, Brain, Database, Wrench, Bot, BarChart2,
+    Webhook
+} from 'lucide-react';
 import { WorkflowNodeData } from '@/types/workflow';
 
 import ExecutionHistoryModal from './ExecutionHistoryModal';
+import SaveTemplateModal from './SaveTemplateModal';
+import { VersionHistoryPanel } from './VersionHistoryPanel';
+import AnalyticsDashboard from './AnalyticsDashboard';
 import MemoryManager from './MemoryManager';
 import KnowledgeBaseManager from './KnowledgeBaseManager';
 import ToolManager from './ToolManager';
 import AgentManager from './AgentManager';
+import { TriggerManager } from './TriggerManager';
 
 const initialNodes: Node[] = [];
 let id = 1;
@@ -56,7 +68,9 @@ const nodeTypes: NodeTypes = {
     standard: StandardNode,
     approval: ApprovalNode,
     subWorkflow: SubWorkflowNode,
+    knowledgeBase: KBQueryNode,
     memory: MemoryNode,
+    webScraper: WebScraperNode,
 };
 
 const edgeTypes = {
@@ -86,6 +100,9 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
     const [isKbManagerOpen, setIsKbManagerOpen] = useState(false);
     const [isToolManagerOpen, setIsToolManagerOpen] = useState(false);
     const [isAgentManagerOpen, setIsAgentManagerOpen] = useState(false);
+    const [isTriggerManagerOpen, setIsTriggerManagerOpen] = useState(false);
+    const [isSaveTemplateModalOpen, setIsSaveTemplateModalOpen] = useState(false);
+    const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
     const wsRef = useRef<WorkflowWebSocket | null>(null);
     const [replayMode, setReplayMode] = useState(false);
 
@@ -119,6 +136,7 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
                     else if (lastExecution.status === 'COMPLETED') executionStatus = 'completed';
                     else if (lastExecution.status === 'FAILED') executionStatus = 'failed';
                     else if (lastExecution.status === 'SKIPPED') executionStatus = 'skipped';
+                    else if (lastExecution.status === 'WAITING_FOR_APPROVAL') executionStatus = 'waiting_for_approval';
 
                     return {
                         ...node,
@@ -143,242 +161,72 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
         }
     };
 
-    // Load existing workflow
-    useEffect(() => {
-        const loadWorkflow = async () => {
-            try {
-                const workflow = await api.get(`/api/workflows/${workflowId}`);
-                console.log("Loaded workflow:", workflow);
-                setWorkflowName(workflow.name);
+    const handleResume = async (executionId: string) => {
+        setExecuting(true);
+        setIsHistoryOpen(false); // Close history panel
 
-                // Load variables
-                if (workflow.variables) {
-                    try {
-                        setVariables(JSON.parse(workflow.variables));
-                    } catch (e) {
-                        console.error("Failed to parse variables", e);
-                        setVariables([]);
-                    }
+        try {
+            // 1. Fetch current state (similar to replay)
+            const steps = await api.get(`/api/executions/${executionId}/steps`);
+            console.log("Resume steps:", steps);
+
+            // Update nodes with executionId and status
+            setNodes((nds) => nds.map(node => {
+                const nodeData = node.data as any;
+                const stepId = nodeData.sourceStepId || node.id;
+
+                const stepExecutions = steps.filter((s: any) => s.stepId === stepId);
+                const lastExecution = stepExecutions[stepExecutions.length - 1];
+
+                let executionStatus = 'pending';
+                let executionResult = undefined;
+
+                if (lastExecution) {
+                    if (lastExecution.status === 'RUNNING') executionStatus = 'running';
+                    else if (lastExecution.status === 'COMPLETED') executionStatus = 'completed';
+                    else if (lastExecution.status === 'FAILED') executionStatus = 'failed';
+                    else if (lastExecution.status === 'SKIPPED') executionStatus = 'skipped';
+                    else if (lastExecution.status === 'WAITING_FOR_APPROVAL') executionStatus = 'waiting_for_approval';
+
+                    executionResult = {
+                        status: lastExecution.status.toLowerCase(),
+                        output: JSON.parse(lastExecution.output || '{}'),
+                        error: lastExecution.error
+                    };
                 }
 
-                // Convert linear steps to graph nodes
-                if (workflow.steps && workflow.steps.length > 0) {
-                    const newNodes: Node[] = [];
-                    const newEdges: Edge[] = [];
-
-                    workflow.steps.forEach((step: any, index: number) => {
-                        const nodeId = step.clientId || `node_${index}`;
-
-                        // Create node with proper type and configuration
-                        let nodeType;
-                        switch (step.type) {
-                            case 'CONDITION':
-                                nodeType = 'conditional';
-                                break;
-                            case 'LOOP':
-                                nodeType = 'loop';
-                                break;
-                            case 'APPROVAL':
-                                nodeType = 'approval';
-                                break;
-                            case 'SUB_WORKFLOW':
-                                nodeType = 'subWorkflow';
-                                break;
-                            case 'MEMORY':
-                                nodeType = 'memory';
-                                break;
-                            default:
-                                nodeType = 'standard'; // All other types use standard node
-                        }
-
-                        // Parse config
-                        let nodeData: any = {
-                            label: `${step.type} Node`,
-                            type: step.type, // Store original backend type
-                            sourceStepId: step.id, // Store backend UUID for execution mapping
-                            config: {},
-                            onEdit: handleEditNode,
-                            onDelete: handleDeleteNode
-                        };
-
-                        if (step.type === 'LLM') {
-                            nodeData.label = 'LLM 生成';
-                            nodeData.config = { prompt: step.config };
-                        } else if (step.type === 'HTTP_REQUEST') {
-                            nodeData.label = 'HTTP 请求';
-                            try {
-                                nodeData.config = JSON.parse(step.config || '{}');
-                            } catch (e) { nodeData.config = {}; }
-                        } else if (step.type === 'KNOWLEDGE_BASE') {
-                            nodeData.label = '知识库检索';
-                            try {
-                                nodeData.config = JSON.parse(step.config || '{}');
-                            } catch (e) { nodeData.config = {}; }
-                        } else if (step.type === 'CONDITION') {
-                            nodeData.label = 'IF 条件';
-                            nodeData.config = {
-                                condition: step.condition,
-                                trueBranch: JSON.parse(step.trueBranchSteps || '[]'),
-                                falseBranch: JSON.parse(step.falseBranchSteps || '[]')
-                            };
-                        } else if (step.type === 'LOOP') {
-                            nodeData.label = '循环';
-                            nodeData.config = {
-                                loopType: step.loopType,
-                                condition: step.condition,
-                                loopVariable: step.loopVariable,
-                                maxIterations: step.maxIterations,
-                                loopBody: JSON.parse(step.loopBodySteps || '[]')
-                            };
-                        } else if (step.type === 'START') {
-                            nodeData.label = '开始';
-                        } else if (step.type === 'END') {
-                            nodeData.label = '结束';
-                        } else if (step.type === 'APPROVAL') {
-                            nodeData.label = '人工审批';
-                            try {
-                                nodeData.config = JSON.parse(step.config || '{}');
-                            } catch (e) { nodeData.config = {}; }
-                        }
-
-                        const position = { x: step.positionX || 100 + index * 200, y: step.positionY || 100 };
-
-                        // Node styling
-                        let nodeStyle = {};
-                        if (step.type === 'START') nodeStyle = { background: '#10b981', color: 'white', border: 'none' };
-                        if (step.type === 'END') nodeStyle = { background: '#ef4444', color: 'white', border: 'none' };
-
-                        newNodes.push({
-                            id: nodeId,
-                            type: nodeType,
-                            position,
-                            data: nodeData,
-                            style: nodeStyle,
-                        });
-                    });
-
-                    setNodes(newNodes);
-
-                    // Create ID Map: Backend UUID -> ReactFlow Node ID
-                    const idMap = new Map<string, string>();
-                    workflow.steps.forEach((step: any, index: number) => {
-                        const nodeId = step.clientId || `node_${index}`;
-                        idMap.set(step.id, nodeId);
-                    });
-
-                    // Identify Child Steps to separate Main Flow
-                    const childStepIds = new Set<string>();
-                    workflow.steps.forEach((step: any) => {
-                        const addIds = (jsonStr: string) => {
-                            if (!jsonStr) return;
-                            try {
-                                const ids = JSON.parse(jsonStr);
-                                if (Array.isArray(ids)) ids.forEach(id => childStepIds.add(id));
-                            } catch (e) { }
-                        };
-                        addIds(step.trueBranchSteps);
-                        addIds(step.falseBranchSteps);
-                        addIds(step.loopBodySteps);
-                    });
-
-                    // Restore Edges
-                    if (workflow.edgeSnapshot) {
-                        try {
-                            const savedEdges = JSON.parse(workflow.edgeSnapshot);
-                            setEdges(savedEdges);
-                        } catch (e) {
-                            console.error("Failed to parse edge snapshot", e);
-                            reconstructEdges();
-                        }
-                    } else {
-                        reconstructEdges();
+                return {
+                    ...node,
+                    data: {
+                        ...node.data,
+                        executionId: executionId, // CRITICAL: Set executionId for actions
+                        executionStatus,
+                        executionResult
                     }
+                };
+            }));
 
-                    function reconstructEdges() {
-                        // 1. Create Main Flow Edges
-                        const mainSteps = workflow.steps.filter((s: any) => !childStepIds.has(s.id));
-                        for (let i = 0; i < mainSteps.length - 1; i++) {
-                            const sourceId = idMap.get(mainSteps[i].id);
-                            const targetId = idMap.get(mainSteps[i + 1].id);
-                            if (sourceId && targetId) {
-                                newEdges.push({
-                                    id: `edge_main_${i}`,
-                                    source: sourceId,
-                                    target: targetId,
-                                    type: 'custom',
-                                    markerEnd: { type: MarkerType.ArrowClosed },
-                                    animated: true,
-                                    reconnectable: true,
-                                });
-                            }
-                        }
+            // 2. Reconnect WebSocket
+            const ws = new WorkflowWebSocket();
+            wsRef.current = ws;
 
-                        // 2. Create Branch/Loop Edges
-                        workflow.steps.forEach((step: any) => {
-                            const sourceNodeId = idMap.get(step.id);
-                            if (!sourceNodeId) return;
+            await new Promise<void>((resolve) => {
+                ws.connect(executionId, (message: ExecutionStatusMessage) => {
+                    handleStatusMessage(message);
+                });
+                setTimeout(resolve, 500);
+            });
 
-                            const createBranchEdges = (jsonStr: string, handleId: string | null | undefined, prefix: string) => {
-                                if (!jsonStr) return;
-                                try {
-                                    const branchIds: string[] = JSON.parse(jsonStr);
-                                    if (!Array.isArray(branchIds) || branchIds.length === 0) return;
+            console.log(`Resumed monitoring for execution ${executionId}`);
 
-                                    // Edge from Parent to First Child
-                                    const firstChildId = idMap.get(branchIds[0]);
-                                    if (firstChildId) {
-                                        newEdges.push({
-                                            id: `edge_${prefix}_${step.id}_to_${branchIds[0]}`,
-                                            source: sourceNodeId,
-                                            target: firstChildId,
-                                            sourceHandle: handleId,
-                                            type: 'custom',
-                                            markerEnd: { type: MarkerType.ArrowClosed },
-                                            animated: true,
-                                            reconnectable: true,
-                                        });
-                                    }
+        } catch (error) {
+            console.error("Failed to resume execution", error);
+            alert("Failed to resume execution");
+            setExecuting(false);
+        }
+    };
 
-                                    // Edges between siblings in the branch
-                                    for (let i = 0; i < branchIds.length - 1; i++) {
-                                        const curr = idMap.get(branchIds[i]);
-                                        const next = idMap.get(branchIds[i + 1]);
-                                        if (curr && next) {
-                                            newEdges.push({
-                                                id: `edge_${prefix}_${branchIds[i]}_to_${branchIds[i + 1]}`,
-                                                source: curr,
-                                                target: next,
-                                                type: 'custom',
-                                                markerEnd: { type: MarkerType.ArrowClosed },
-                                                animated: true,
-                                                reconnectable: true,
-                                            });
-                                        }
-                                    }
-                                } catch (e) {
-                                    console.error("Error parsing branch steps", e);
-                                }
-                            };
 
-                            if (step.type === 'CONDITION') {
-                                createBranchEdges(step.trueBranchSteps, 'true', 'trueBranch');
-                                createBranchEdges(step.falseBranchSteps, 'false', 'falseBranch');
-                            } else if (step.type === 'LOOP') {
-                                createBranchEdges(step.loopBodySteps, 'body', 'loopBody');
-                            }
-                        });
-                        setEdges(newEdges);
-                    }
-
-                    // Update id counter to avoid conflicts
-                    id = workflow.steps.length + 1;
-                }
-            } catch (error) {
-                console.error("Failed to load workflow", error);
-            }
-        };
-        loadWorkflow();
-    }, [workflowId, setNodes, setEdges]);
 
 
 
@@ -429,6 +277,247 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
         setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
         setSelectedNode((prev) => (prev?.id === nodeId ? null : prev));
     }, [setNodes, setEdges]);
+
+    const loadWorkflow = useCallback(async () => {
+        try {
+            const workflow = await api.get(`/api/workflows/${workflowId}`);
+            console.log("Loaded workflow:", workflow);
+            setWorkflowName(workflow.name);
+
+            // Load variables
+            if (workflow.variables) {
+                try {
+                    setVariables(JSON.parse(workflow.variables));
+                } catch (e) {
+                    console.error("Failed to parse variables", e);
+                    setVariables([]);
+                }
+            }
+
+            // Convert linear steps to graph nodes
+            if (workflow.steps && workflow.steps.length > 0) {
+                const newNodes: Node[] = [];
+                const newEdges: Edge[] = [];
+
+                workflow.steps.forEach((step: any, index: number) => {
+                    const nodeId = step.clientId || `node_${index}`;
+
+                    // Create node with proper type and configuration
+                    let nodeType;
+                    switch (step.type) {
+                        case 'CONDITION':
+                            nodeType = 'conditional';
+                            break;
+                        case 'LOOP':
+                            nodeType = 'loop';
+                            break;
+                        case 'APPROVAL':
+                            nodeType = 'approval';
+                            break;
+                        case 'SUB_WORKFLOW':
+                            nodeType = 'subWorkflow';
+                            break;
+                        case 'MEMORY':
+                            nodeType = 'memory';
+                            break;
+                        case 'KNOWLEDGE_BASE':
+                            nodeType = 'knowledgeBase';
+                            break;
+                        default:
+                            nodeType = 'standard'; // All other types use standard node
+                    }
+
+                    // Parse config
+                    let nodeData: any = {
+                        label: `${step.type} Node`,
+                        type: step.type, // Store original backend type
+                        sourceStepId: step.id, // Store backend UUID for execution mapping
+                        config: {},
+                        onEdit: handleEditNode,
+                        onDelete: handleDeleteNode
+                    };
+
+                    if (step.type === 'LLM') {
+                        nodeData.label = 'LLM 生成';
+                        nodeData.config = { prompt: step.config };
+                    } else if (step.type === 'HTTP_REQUEST') {
+                        nodeData.label = 'HTTP 请求';
+                        try {
+                            nodeData.config = JSON.parse(step.config || '{}');
+                        } catch (e) { nodeData.config = {}; }
+                    } else if (step.type === 'KNOWLEDGE_BASE') {
+                        nodeData.label = '知识库检索';
+                        try {
+                            nodeData.config = JSON.parse(step.config || '{}');
+                        } catch (e) { nodeData.config = {}; }
+                    } else if (step.type === 'CONDITION') {
+                        nodeData.label = 'IF 条件';
+                        nodeData.config = {
+                            condition: step.condition,
+                            trueBranch: JSON.parse(step.trueBranchSteps || '[]'),
+                            falseBranch: JSON.parse(step.falseBranchSteps || '[]')
+                        };
+                    } else if (step.type === 'LOOP') {
+                        nodeData.label = '循环';
+                        nodeData.config = {
+                            loopType: step.loopType,
+                            condition: step.condition,
+                            loopVariable: step.loopVariable,
+                            maxIterations: step.maxIterations,
+                            loopBody: JSON.parse(step.loopBodySteps || '[]')
+                        };
+                    } else if (step.type === 'START') {
+                        nodeData.label = '开始';
+                    } else if (step.type === 'END') {
+                        nodeData.label = '结束';
+                    } else if (step.type === 'APPROVAL') {
+                        nodeData.label = '人工审批';
+                        try {
+                            nodeData.config = JSON.parse(step.config || '{}');
+                        } catch (e) { nodeData.config = {}; }
+                    }
+
+                    const position = { x: step.positionX || 100 + index * 200, y: step.positionY || 100 };
+
+                    // Node styling
+                    let nodeStyle = {};
+                    if (step.type === 'START') nodeStyle = { background: '#10b981', color: 'white', border: 'none' };
+                    if (step.type === 'END') nodeStyle = { background: '#ef4444', color: 'white', border: 'none' };
+
+                    newNodes.push({
+                        id: nodeId,
+                        type: nodeType,
+                        position,
+                        data: nodeData,
+                        style: nodeStyle,
+                    });
+                });
+
+                setNodes(newNodes);
+
+                // Create ID Map: Backend UUID -> ReactFlow Node ID
+                const idMap = new Map<string, string>();
+                workflow.steps.forEach((step: any, index: number) => {
+                    const nodeId = step.clientId || `node_${index}`;
+                    idMap.set(step.id, nodeId);
+                });
+
+                // Identify Child Steps to separate Main Flow
+                const childStepIds = new Set<string>();
+                workflow.steps.forEach((step: any) => {
+                    const addIds = (jsonStr: string) => {
+                        if (!jsonStr) return;
+                        try {
+                            const ids = JSON.parse(jsonStr);
+                            if (Array.isArray(ids)) ids.forEach(id => childStepIds.add(id));
+                        } catch (e) { }
+                    };
+                    addIds(step.trueBranchSteps);
+                    addIds(step.falseBranchSteps);
+                    addIds(step.loopBodySteps);
+                });
+
+                // Restore Edges
+                if (workflow.edgeSnapshot) {
+                    try {
+                        const savedEdges = JSON.parse(workflow.edgeSnapshot);
+                        setEdges(savedEdges);
+                    } catch (e) {
+                        console.error("Failed to parse edge snapshot", e);
+                        reconstructEdges();
+                    }
+                } else {
+                    reconstructEdges();
+                }
+
+                function reconstructEdges() {
+                    // 1. Create Main Flow Edges
+                    const mainSteps = workflow.steps.filter((s: any) => !childStepIds.has(s.id));
+                    for (let i = 0; i < mainSteps.length - 1; i++) {
+                        const sourceId = idMap.get(mainSteps[i].id);
+                        const targetId = idMap.get(mainSteps[i + 1].id);
+                        if (sourceId && targetId) {
+                            newEdges.push({
+                                id: `edge_main_${i}`,
+                                source: sourceId,
+                                target: targetId,
+                                type: 'custom',
+                                markerEnd: { type: MarkerType.ArrowClosed },
+                                animated: true,
+                                reconnectable: true,
+                            });
+                        }
+                    }
+
+                    // 2. Create Branch/Loop Edges
+                    workflow.steps.forEach((step: any) => {
+                        const sourceNodeId = idMap.get(step.id);
+                        if (!sourceNodeId) return;
+
+                        const createBranchEdges = (jsonStr: string, handleId: string | null | undefined, prefix: string) => {
+                            if (!jsonStr) return;
+                            try {
+                                const branchIds: string[] = JSON.parse(jsonStr);
+                                if (!Array.isArray(branchIds) || branchIds.length === 0) return;
+
+                                // Edge from Parent to First Child
+                                const firstChildId = idMap.get(branchIds[0]);
+                                if (firstChildId) {
+                                    newEdges.push({
+                                        id: `edge_${prefix}_${step.id}_to_${branchIds[0]}`,
+                                        source: sourceNodeId,
+                                        target: firstChildId,
+                                        sourceHandle: handleId,
+                                        type: 'custom',
+                                        markerEnd: { type: MarkerType.ArrowClosed },
+                                        animated: true,
+                                        reconnectable: true,
+                                    });
+                                }
+
+                                // Edges between siblings in the branch
+                                for (let i = 0; i < branchIds.length - 1; i++) {
+                                    const curr = idMap.get(branchIds[i]);
+                                    const next = idMap.get(branchIds[i + 1]);
+                                    if (curr && next) {
+                                        newEdges.push({
+                                            id: `edge_${prefix}_${branchIds[i]}_to_${branchIds[i + 1]}`,
+                                            source: curr,
+                                            target: next,
+                                            type: 'custom',
+                                            markerEnd: { type: MarkerType.ArrowClosed },
+                                            animated: true,
+                                            reconnectable: true,
+                                        });
+                                    }
+                                }
+                            } catch (e) {
+                                console.error("Error parsing branch steps", e);
+                            }
+                        };
+
+                        if (step.type === 'CONDITION') {
+                            createBranchEdges(step.trueBranchSteps, 'true', 'trueBranch');
+                            createBranchEdges(step.falseBranchSteps, 'false', 'falseBranch');
+                        } else if (step.type === 'LOOP') {
+                            createBranchEdges(step.loopBodySteps, 'body', 'loopBody');
+                        }
+                    });
+                    setEdges(newEdges);
+                }
+
+                // Update id counter to avoid conflicts
+                id = workflow.steps.length + 1;
+            }
+        } catch (error) {
+            console.error("Failed to load workflow", error);
+        }
+    }, [workflowId, setNodes, setEdges, handleEditNode, handleDeleteNode]);
+
+    // Load existing workflow
+    useEffect(() => {
+        loadWorkflow();
+    }, [loadWorkflow]);
 
     const onNodeDragStart = useCallback((event: React.DragEvent, nodeType: string, label: string) => {
         // Data transfer is already set in Sidebar, but we can add extra logic here if needed
@@ -855,6 +944,7 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
 
     // Templates Modal State
     const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(false);
+    const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
 
     const handleSelectTemplate = (newNodes: Node[], newEdges: Edge[]) => {
         // Attach handlers to new nodes
@@ -883,80 +973,129 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
                 <div className="h-14 bg-white border-b border-slate-200 flex items-center justify-between px-4 z-10">
                     <div className="flex items-center gap-4">
                         <h1 className="font-bold text-slate-700">Workflow Editor</h1>
-                        <div className="h-6 w-px bg-slate-200"></div>
-                        <button
-                            onClick={() => setIsTemplatesModalOpen(true)}
-                            className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                        >
-                            <LayoutTemplate className="w-4 h-4 text-blue-500" />
-                            Templates
-                        </button>
-                        <button
-                            onClick={() => setIsVariableManagerOpen(true)}
-                            className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                        >
-                            <Variable className="w-4 h-4 text-purple-500" />
-                            Variables
-                            {variables.length > 0 && (
-                                <span className="bg-purple-100 text-purple-600 text-xs px-1.5 py-0.5 rounded-full">
-                                    {variables.length}
-                                </span>
-                            )}
-                        </button>
-                    </div>
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={() => setIsHistoryOpen(!isHistoryOpen)}
+                                className={`px-3 py-1.5 text-sm font-medium rounded-lg border transition-colors flex items-center gap-2 ${isHistoryOpen
+                                    ? 'bg-blue-50 text-blue-600 border-blue-200'
+                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                    }`}
+                            >
+                                <Clock className="w-4 h-4" />
+                                History
+                            </button>
+                            <button
+                                onClick={() => setIsTemplatesModalOpen(true)}
+                                className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
+                            >
+                                <LayoutTemplate className="w-4 h-4 text-blue-500" />
+                                Templates
+                            </button>
+                            <button
+                                onClick={() => setIsVariableManagerOpen(true)}
+                                className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
+                            >
+                                <Variable className="w-4 h-4 text-purple-500" />
+                                Variables
+                                {variables.length > 0 && (
+                                    <span className="bg-purple-100 text-purple-600 text-xs px-1.5 py-0.5 rounded-full">
+                                        {variables.length}
+                                    </span>
+                                )}
+                            </button>
+                        </div>
 
-                    <div className="flex items-center gap-2">
-                        <button
-                            onClick={saveWorkflow}
-                            disabled={saving}
-                            className="flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors text-sm font-medium disabled:opacity-50"
-                        >
-                            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                            Save
-                        </button>
-                        <button
-                            onClick={() => setIsAgentManagerOpen(true)}
-                            className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                        >
-                            <Bot className="w-4 h-4 text-indigo-500" />
-                            Agents
-                        </button>
-                        <button
-                            onClick={() => setIsToolManagerOpen(true)}
-                            className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                        >
-                            <Wrench className="w-4 h-4 text-orange-500" />
-                            Tools
-                        </button>
-                        <button
-                            onClick={() => setIsKbManagerOpen(true)}
-                            className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                        >
-                            <Database className="w-4 h-4 text-blue-500" />
-                            Knowledge Base
-                        </button>
-                        <button
-                            onClick={() => setIsMemoryManagerOpen(true)}
-                            className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                        >
-                            <Brain className="w-4 h-4 text-orange-500" />
-                            Memory
-                        </button>
-                        <button
-                            onClick={() => setIsHistoryOpen(true)}
-                            className="flex items-center gap-2 px-4 py-2 bg-white text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium shadow-sm"
-                        >
-                            <Clock className="w-4 h-4" />
-                            History
-                        </button>
-                        <button
-                            onClick={runWorkflow} // Changed from executeWorkflow
-                            disabled={executing}
-                            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium disabled:opacity-50"
-                        >
-                            {executing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-                            Run
-                        </button>
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={saveWorkflow}
+                                disabled={saving}
+                                className="flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors text-sm font-medium disabled:opacity-50"
+                            >
+                                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                                Save
+                            </button>
+
+                            <div className="h-6 w-px bg-gray-200 mx-1" />
+
+                            <button
+                                onClick={() => setIsSaveTemplateModalOpen(true)}
+                                className="p-2 text-gray-600 hover:bg-gray-100 rounded-md flex items-center gap-2"
+                                title="Save as Template"
+                            >
+                                <LayoutTemplate className="w-5 h-5" />
+                                <span className="text-sm hidden md:inline">Template</span>
+                            </button>
+
+                            <button
+                                onClick={() => setIsVersionHistoryOpen(true)}
+                                className="p-2 text-gray-600 hover:bg-gray-100 rounded-md flex items-center gap-2"
+                                title="Version History"
+                            >
+                                <Clock className="w-5 h-5" />
+                                <span className="text-sm hidden md:inline">Versions</span>
+                            </button>
+
+                            <button
+                                onClick={() => setIsAnalyticsOpen(true)}
+                                className="p-2 text-gray-600 hover:bg-gray-100 rounded-md flex items-center gap-2"
+                                title="Analytics"
+                            >
+                                <BarChart2 className="w-5 h-5" />
+                                <span className="text-sm hidden md:inline">Analytics</span>
+                            </button>
+
+                            <div className="h-6 w-px bg-gray-200 mx-1" />
+
+                            <button
+                                onClick={() => setIsAgentManagerOpen(true)}
+                                className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
+                            >
+                                <Bot className="w-4 h-4 text-indigo-500" />
+                                Agents
+                            </button>
+                            <button
+                                onClick={() => setIsToolManagerOpen(true)}
+                                className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
+                            >
+                                <Wrench className="w-4 h-4 text-orange-500" />
+                                Tools
+                            </button>
+                            <button
+                                onClick={() => setIsKbManagerOpen(true)}
+                                className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
+                            >
+                                <Database className="w-4 h-4 text-blue-500" />
+                                KB
+                            </button>
+                            <button
+                                onClick={() => setIsMemoryManagerOpen(true)}
+                                className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
+                            >
+                                <Brain className="w-4 h-4 text-orange-500" />
+                                Memory
+                            </button>
+                            <button
+                                onClick={() => setIsTriggerManagerOpen(!isTriggerManagerOpen)}
+                                className={`flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-lg border transition-colors ${isTriggerManagerOpen
+                                    ? 'bg-blue-50 border-blue-500 text-blue-700'
+                                    : 'border-transparent text-slate-600 hover:bg-slate-100'
+                                    }`}
+                            >
+                                <Webhook className="w-4 h-4 text-blue-500" />
+                                触发器
+                            </button>
+
+                            <div className="h-6 w-px bg-gray-200 mx-1" />
+
+                            <button
+                                onClick={runWorkflow}
+                                disabled={executing}
+                                className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium disabled:opacity-50"
+                            >
+                                {executing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                                Run
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -1060,12 +1199,27 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
                 onSelectTemplate={handleSelectTemplate}
             />
 
-            <ExecutionHistoryModal
-                isOpen={isHistoryOpen}
-                onClose={() => setIsHistoryOpen(false)}
+            <SaveTemplateModal
+                isOpen={isSaveTemplateModalOpen}
+                onClose={() => setIsSaveTemplateModalOpen(false)}
                 workflowId={workflowId}
-                onReplay={handleReplay}
+                initialName={workflowName}
             />
+
+            <VersionHistoryPanel
+                isOpen={isVersionHistoryOpen}
+                onClose={() => setIsVersionHistoryOpen(false)}
+                workflowId={workflowId}
+                onRestore={loadWorkflow}
+            />
+
+            <AnalyticsDashboard
+                isOpen={isAnalyticsOpen}
+                onClose={() => setIsAnalyticsOpen(false)}
+                workflowId={workflowId}
+            />
+
+            {/* ExecutionHistoryModal removed in favor of Panel */}
 
             <AgentManager
                 isOpen={isAgentManagerOpen}
@@ -1086,7 +1240,25 @@ const WorkflowCanvasContent = ({ workflowId }: WorkflowCanvasProps) => {
                 isOpen={isMemoryManagerOpen}
                 onClose={() => setIsMemoryManagerOpen(false)}
             />
-        </div>
+
+            {/* History Panel */}
+            {
+                isHistoryOpen && workflowId && (
+                    <ExecutionHistoryPanel
+                        workflowId={workflowId}
+                        onClose={() => setIsHistoryOpen(false)}
+                        onReplay={handleReplay}
+                        onResume={handleResume}
+                    />
+                )}
+
+            {/* Trigger Manager Panel */}
+            {isTriggerManagerOpen && workflowId && (
+                <div className="absolute right-0 top-0 h-full w-96 bg-white shadow-2xl border-l border-slate-200 z-20">
+                    <TriggerManager workflowId={workflowId} />
+                </div>
+            )}
+        </div >
     );
 };
 

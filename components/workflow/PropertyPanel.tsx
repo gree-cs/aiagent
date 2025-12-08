@@ -7,6 +7,7 @@ import LoopPanel from './panels/LoopPanel';
 import ErrorHandlingPanel from './panels/ErrorHandlingPanel';
 import KBQueryStepPanel from './panels/KBQueryStepPanel';
 import McpToolPanel from './panels/McpToolPanel';
+import SubWorkflowPanel from './panels/SubWorkflowPanel';
 import VariableSelector from './VariableSelector';
 
 interface PropertyPanelProps {
@@ -241,6 +242,37 @@ export default function PropertyPanel({ selectedNode, allNodes = [], onClose, on
         return (
             <div className="w-80 glass-panel border-l border-slate-200 p-6 overflow-y-auto flex flex-col bg-white/80">
                 <McpToolPanel
+                    nodeData={nodeData.config || {}}
+                    nodeId={selectedNode.id}
+                    allNodes={allNodes}
+                    onUpdate={(newData) => setNodeConfig((prevConfig: any) => ({ ...prevConfig, ...newData }))}
+                />
+                <ErrorHandlingPanel
+                    config={errorHandlingConfig}
+                    onUpdate={setErrorHandlingConfig}
+                />
+                <div className="flex justify-end mt-4">
+                    <button
+                        onClick={handleSave}
+                        className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors shadow-sm"
+                    >
+                        Save Changes
+                    </button>
+                    <button
+                        onClick={onClose}
+                        className="ml-2 px-4 py-2 bg-white text-slate-700 border border-slate-200 rounded hover:bg-slate-50 transition-colors shadow-sm"
+                    >
+                        Close
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
+    if (nodeType === 'SUB_WORKFLOW') {
+        return (
+            <div className="w-80 glass-panel border-l border-slate-200 p-6 overflow-y-auto flex flex-col bg-white/80">
+                <SubWorkflowPanel
                     nodeData={nodeData.config || {}}
                     nodeId={selectedNode.id}
                     allNodes={allNodes}

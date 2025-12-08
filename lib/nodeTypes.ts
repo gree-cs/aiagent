@@ -22,11 +22,11 @@ export const NODE_TYPE_CONFIGS: Record<StepType, NodeTypeConfig> = {
 
   MEMORY: {
     type: 'MEMORY',
-    label: 'Memory',
-    description: 'Read/Write long-term memory',
-    icon: 'Database',
-    color: '#9333ea',
-    backgroundColor: '#f3e8ff',
+    label: 'Agent Memory',
+    description: 'Store or retrieve long-term memory',
+    icon: 'brain',
+    color: 'pink',
+    backgroundColor: 'from-pink-500 to-rose-500',
     category: 'data',
     configurable: true,
     handleConfig: {
@@ -112,7 +112,23 @@ export const NODE_TYPE_CONFIGS: Record<StepType, NodeTypeConfig> = {
     }
   },
 
-
+  WEB_SCRAPER: {
+    type: 'WEB_SCRAPER',
+    label: 'Web Scraper',
+    description: 'Extract content from URL',
+    icon: 'globe',
+    color: 'blue',
+    backgroundColor: 'from-blue-600 to-blue-700',
+    category: 'data',
+    configurable: true,
+    handleConfig: {
+      targets: 1,
+      sources: 1
+    },
+    defaultConfig: {
+      url: ''
+    }
+  },
 
   APPROVAL: {
     type: 'APPROVAL',

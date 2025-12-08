@@ -20,10 +20,6 @@ export default function KBQueryStepPanel({ step, onUpdate }: KBQueryStepPanelPro
     const [query, setQuery] = useState(step.config?.query || '');
     const [topK, setTopK] = useState(step.config?.topK || 5);
 
-    useEffect(() => {
-        loadKnowledgeBases();
-    }, []);
-
     const loadKnowledgeBases = async () => {
         try {
             const data = await api.get("/api/knowledge-bases");
@@ -32,6 +28,10 @@ export default function KBQueryStepPanel({ step, onUpdate }: KBQueryStepPanelPro
             console.error("Failed to load knowledge bases", error);
         }
     };
+
+    useEffect(() => {
+        loadKnowledgeBases();
+    }, []);
 
     const handleSave = () => {
         if (!selectedKb) {
@@ -112,8 +112,8 @@ export default function KBQueryStepPanel({ step, onUpdate }: KBQueryStepPanelPro
                 onClick={handleSave}
                 disabled={!selectedKb}
                 className={`w-full px-4 py-2 text-white rounded-lg transition-colors shadow-sm ${!selectedKb
-                        ? 'bg-slate-300 cursor-not-allowed'
-                        : 'bg-purple-600 hover:bg-purple-700'
+                    ? 'bg-slate-300 cursor-not-allowed'
+                    : 'bg-purple-600 hover:bg-purple-700'
                     }`}
             >
                 Save Configuration
